@@ -1,0 +1,275 @@
+const KEY = "daily-farm:paddock";
+const TZ = "Asia/Manila";
+
+const empty = { cowCount: 0, grassOn: false, startDate: null };
+
+function todayISO() {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date());
+}
+
+function formatToday() {
+    return new Intl.DateTimeFormat("en-GB", {
+        timeZone: TZ,
+        weekday: "short",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+    }).format(new Date());
+}
+
+function daysStayed(startDate, endDate = todayISO()) {
+    const start = Date.parse(startDate + "T00:00:00");
+    const end = Date.parse(endDate + "T00:00:00");
+    if (Number.isNaN(start) || Number.isNaN(end) || end < start) {
+        return 0;
+    }
+    return Math.round((end - start) / 86400000) + 1;
+}
+
+function daysLabel(days) {
+    return days === 1 ? "1 day" : days + " days";
+}
+
+function cowsLabel(n) {
+    return n === 1 ? "1 cow" : n + " cows";
+}
+
+function stayTone(days) {
+    if (days >= 21) return "long";
+    if (days >= 8) return "mid";
+    return "fresh";
+}
+
+function configured() {
+    return Boolean(window.UPSTASH_REDIS_REST_URL && window.UPSTASH_REDIS_REST_TOKEN);
+}
+
+async function upstash(command) {
+    const res = await fetch(window.UPSTASH_REDIS_REST_URL, {
+        method: "POST",
+        headers: {
+            Authorization: "Bearer " + window.UPSTASH_REDIS_REST_TOKEN,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify(command),
+    });
+    const data = await res.json();
+    if (data.error) {
+        throw new Error(data.error);
+    }
+    return data.result;
+}
+
+async function loadPaddock() {
+    if (!configured()) {
+        return { ...empty };
+    }
+    const raw = await upstash(["GET", KEY]);
+    if (!raw) {
+        return { ...empty };
+    }
+    const data = typeof raw === "string" ? JSON.parse(raw) : raw;
+    return {
+        cowCount: Math.max(0, Number(data.cowCount) || 0),
+        grassOn: Boolean(data.grassOn),
+        startDate: data.startDate || null,
+    };
+}
+
+async function savePaddock(paddock) {
+    await upstash(["SET", KEY, JSON.stringify(paddock)]);
+}
+
+function toast(type, message) {
+    const el = document.getElementById("flash");
+    if (!el) {
+        return;
+    }
+    el.className = "toast toast-" + type;
+    el.hidden = !message;
+    el.textContent = message || "";
+}
+
+function viewOf(paddock) {
+    const today = todayISO();
+    const on = paddock.grassOn && Boolean(paddock.startDate);
+    const days = on ? daysStayed(paddock.startDate, today) : 0;
+    return { ...paddock, today, on, days };
+}
+
+function render(paddock, flash) {
+    const view = viewOf(paddock);
+    const tone = view.on ? stayTone(view.days) : "empty";
+    document.getElementById("today-chip").textContent = formatToday();
+    document.getElementById("page").innerHTML = `
+        <div id="flash" class="toast toast-${flash?.type || "ok"}" ${flash?.message ? "" : "hidden"}>${flash?.message || ""}</div>
+        <section class="hero">
+            <div>
+                <h1>Paddock</h1>
+                <p>Cows stay on grass. Toggle it on and the counter records how many cows and how many days.</p>
+            </div>
+        </section>
+        <section class="stats">
+            <article>
+                <span>${view.cowCount}</span>
+                <small>Cows in paddock</small>
+            </article>
+            <article>
+                <span>${view.days}</span>
+                <small>Days on grass</small>
+            </article>
+        </section>
+        <section class="paddock">
+            <header class="paddock-head">
+                <strong>Paddock</strong>
+                <span>${cowsLabel(view.cowCount)}${view.on ? " · Grass · " + daysLabel(view.days) : " · grass off"}</span>
+            </header>
+            <div class="barn-meta">
+                <form class="barn-cows" data-op="cows">
+                    <label>
+                        Cows in this paddock
+                        <input type="number" name="cow_count" min="0" max="9999" step="1" value="${view.cowCount}" required>
+                    </label>
+                    <button class="btn btn-soft" type="submit">Save</button>
+                </form>
+                <p class="barn-stat">${view.on ? "Grass for " + daysLabel(view.days) + " since started" : "Toggle grass on to start counting days"}</p>
+            </div>
+            <div class="cubicle-grid grass-grid">
+                <article class="cubicle tone-${tone}">
+                    <header>
+                        <strong>Grass</strong>
+                        <em>${view.on ? "On" : "Off"}</em>
+                    </header>
+                    ${
+                        view.on
+                            ? `<div class="stay-counters">
+                                <div class="counter"><b>${view.cowCount}</b><small>${view.cowCount === 1 ? "cow" : "cows"}</small></div>
+                                <div class="counter" data-live-days data-start="${view.startDate}"><b data-days-count>${view.days}</b><small data-days-unit>${view.days === 1 ? "day" : "days"}</small></div>
+                               </div>
+                               <form class="date-form" data-op="date">
+                                 <label class="date-field">Started
+                                   <input type="date" name="start_date" value="${view.startDate}" max="${view.today}" required>
+                                 </label>
+                               </form>`
+                            : `<p class="cow muted">Off · pick a date, then toggle on to count days</p>`
+                    }
+                    <form class="toggle-form" data-op="toggle">
+                        ${
+                            view.on
+                                ? ""
+                                : `<label class="date-field">Start date
+                                    <input type="date" name="start_date" value="${view.today}" max="${view.today}" required>
+                                   </label>`
+                        }
+                        <button class="toggle ${view.on ? "is-on" : "is-off"}" type="submit" aria-pressed="${view.on}">
+                            <span class="toggle-opt">Off</span>
+                            <span class="toggle-knob" aria-hidden="true"></span>
+                            <span class="toggle-opt">On</span>
+                        </button>
+                    </form>
+                </article>
+            </div>
+        </section>
+    `;
+}
+
+let state = { ...empty };
+
+async function refresh(flash) {
+    state = await loadPaddock();
+    render(state, flash);
+}
+
+function tickDays() {
+    document.querySelectorAll("[data-live-days]").forEach((box) => {
+        const days = daysStayed(box.dataset.start);
+        const count = box.querySelector("[data-days-count]");
+        const unit = box.querySelector("[data-days-unit]");
+        if (count) count.textContent = String(days);
+        if (unit) unit.textContent = days === 1 ? "day" : "days";
+    });
+}
+
+document.getElementById("page").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const op = form.dataset.op;
+    const data = new FormData(form);
+    try {
+        if (op === "cows") {
+            const cowCount = Number(data.get("cow_count"));
+            if (!Number.isFinite(cowCount) || cowCount < 0) {
+                throw new Error("Cow count cannot be negative.");
+            }
+            state.cowCount = Math.min(9999, Math.floor(cowCount));
+            await savePaddock(state);
+            await refresh({ type: "ok", message: cowsLabel(state.cowCount) + " in the paddock." });
+            return;
+        }
+        if (op === "date") {
+            const startDate = String(data.get("start_date") || "");
+            if (!startDate || startDate > todayISO()) {
+                throw new Error("Start date cannot be in the future.");
+            }
+            if (!state.grassOn) {
+                throw new Error("Turn grass on first.");
+            }
+            state.startDate = startDate;
+            await savePaddock(state);
+            await refresh({ type: "ok", message: "Start date saved. Now " + daysLabel(daysStayed(startDate)) + "." });
+            return;
+        }
+        if (op === "toggle") {
+            if (state.grassOn && state.startDate) {
+                const days = daysStayed(state.startDate);
+                state.grassOn = false;
+                state.startDate = null;
+                await savePaddock(state);
+                await refresh({ type: "ok", message: "Grass off after " + daysLabel(days) + "." });
+                return;
+            }
+            const startDate = String(data.get("start_date") || todayISO());
+            if (!startDate || startDate > todayISO()) {
+                throw new Error("Start date cannot be in the future.");
+            }
+            if (state.cowCount < 1) {
+                state.cowCount = 1;
+            }
+            state.grassOn = true;
+            state.startDate = startDate;
+            await savePaddock(state);
+            await refresh({
+                type: "ok",
+                message: "Grass on. Counting " + daysLabel(daysStayed(startDate)) + " from that date.",
+            });
+        }
+    } catch (err) {
+        toast("err", err.message || "Could not save.");
+    }
+});
+
+document.getElementById("page").addEventListener("change", (event) => {
+    const input = event.target;
+    if (input.name === "start_date" && input.form?.dataset.op === "date") {
+        input.form.requestSubmit();
+    }
+});
+
+document.getElementById("today-chip").textContent = formatToday();
+
+(async () => {
+    try {
+        if (!configured()) {
+            render(empty, {
+                type: "err",
+                message: "Put your Upstash REST URL and token in js/config.js.",
+            });
+            return;
+        }
+        await refresh();
+    } catch (err) {
+        render(empty, { type: "err", message: err.message || "Could not load from Upstash." });
+    }
+})();
+
+setInterval(tickDays, 60000);
