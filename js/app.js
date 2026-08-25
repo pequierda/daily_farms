@@ -1,5 +1,4 @@
-const KEY = "daily-farm:paddock";
-const TZ = "Asia/Manila";
+const TZ = "Pacific/Auckland";
 
 const empty = { cowCount: 0, grassOn: false, startDate: null };
 
@@ -40,35 +39,20 @@ function stayTone(days) {
     return "fresh";
 }
 
-function configured() {
-    return Boolean(window.UPSTASH_REDIS_REST_URL && window.UPSTASH_REDIS_REST_TOKEN);
-}
-
-async function upstash(command) {
-    const res = await fetch(window.UPSTASH_REDIS_REST_URL, {
-        method: "POST",
-        headers: {
-            Authorization: "Bearer " + window.UPSTASH_REDIS_REST_TOKEN,
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify(command),
+async function requestPaddock(method, body) {
+    const res = await fetch("/api/paddock", {
+        method,
+        headers: body ? { "Content-Type": "application/json" } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
     });
-    const data = await res.json();
-    if (data.error) {
-        throw new Error(data.error);
+    const text = await res.text();
+    if (!text) {
+        throw new Error("Empty response from server.");
     }
-    return data.result;
-}
-
-async function loadPaddock() {
-    if (!configured()) {
-        return { ...empty };
+    const data = JSON.parse(text);
+    if (!res.ok) {
+        throw new Error(data.error || "Could not reach Upstash.");
     }
-    const raw = await upstash(["GET", KEY]);
-    if (!raw) {
-        return { ...empty };
-    }
-    const data = typeof raw === "string" ? JSON.parse(raw) : raw;
     return {
         cowCount: Math.max(0, Number(data.cowCount) || 0),
         grassOn: Boolean(data.grassOn),
@@ -76,8 +60,12 @@ async function loadPaddock() {
     };
 }
 
+async function loadPaddock() {
+    return requestPaddock("GET");
+}
+
 async function savePaddock(paddock) {
-    await upstash(["SET", KEY, JSON.stringify(paddock)]);
+    return requestPaddock("POST", paddock);
 }
 
 function toast(type, message) {
@@ -259,13 +247,6 @@ document.getElementById("today-chip").textContent = formatToday();
 
 (async () => {
     try {
-        if (!configured()) {
-            render(empty, {
-                type: "err",
-                message: "Put your Upstash REST URL and token in js/config.js.",
-            });
-            return;
-        }
         await refresh();
     } catch (err) {
         render(empty, { type: "err", message: err.message || "Could not load from Upstash." });

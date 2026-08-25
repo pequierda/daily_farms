@@ -1,2 +1,0 @@
-window.UPSTASH_REDIS_REST_URL = "";
-window.UPSTASH_REDIS_REST_TOKEN = "";
