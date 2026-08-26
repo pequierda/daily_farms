@@ -66,31 +66,6 @@ function parseHistory(raw) {
     })).filter((item) => item.startDate && item.endDate);
 }
 
-function escapeHtml(value) {
-    return String(value ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-}
-
-function formatVisitAt(iso) {
-    const date = new Date(iso);
-    if (Number.isNaN(date.getTime())) {
-        return "";
-    }
-    return new Intl.DateTimeFormat("en-NZ", {
-        timeZone: TZ,
-        weekday: "short",
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-        hour12: true,
-    }).format(date);
-}
-
 async function requestPaddock(method, body) {
     const res = await fetch("/api/paddock", {
         method,
@@ -122,16 +97,7 @@ async function savePaddock(paddock) {
 }
 
 async function recordVisit() {
-    const res = await fetch("/api/visits", { method: "POST" });
-    const text = await res.text();
-    if (!text) {
-        throw new Error("Empty response from server.");
-    }
-    const data = JSON.parse(text);
-    if (!res.ok) {
-        throw new Error(data.error || "Could not reach Upstash.");
-    }
-    return Array.isArray(data.visits) ? data.visits : [];
+    await fetch("/api/visits", { method: "POST" });
 }
 
 function toast(type, message) {
@@ -249,32 +215,10 @@ function render(paddock, flash) {
                     : `<p class="muted history-empty">Nothing in history yet. Toggle grass off to save cows and days.</p>`
             }
         </section>
-        <section class="visits">
-            <header class="history-head">
-                <strong>Visits</strong>
-                <span>${visits.length === 1 ? "1 visit" : visits.length + " visits"}</span>
-            </header>
-            ${
-                visits.length
-                    ? `<div class="visits-list">${visits
-                          .map(
-                              (item) => `<article>
-                        <div>
-                            <strong>${escapeHtml(formatVisitAt(item.at))}</strong>
-                            <small>${escapeHtml(item.location || "Unknown")}</small>
-                        </div>
-                        <code>${escapeHtml(item.ip || "unknown")}</code>
-                      </article>`
-                          )
-                          .join("")}</div>`
-                    : `<p class="muted history-empty">No visits recorded yet.</p>`
-            }
-        </section>
     `;
 }
 
 let state = blank();
-let visits = [];
 
 async function refresh(flash) {
     state = await loadPaddock();
@@ -369,19 +313,11 @@ document.getElementById("page").addEventListener("change", (event) => {
 document.getElementById("today-chip").textContent = formatToday();
 
 (async () => {
-    const visitTask = recordVisit()
-        .then((rows) => {
-            visits = rows;
-        })
-        .catch(() => {
-            visits = [];
-        });
+    recordVisit().catch(() => {});
     try {
         state = await loadPaddock();
-        await visitTask;
         render(state);
     } catch (err) {
-        await visitTask;
         render(blank(), { type: "err", message: err.message || "Could not load from Upstash." });
     }
 })();
