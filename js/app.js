@@ -1,6 +1,8 @@
 const TZ = "Pacific/Auckland";
 
-const empty = { cowCount: 0, grassOn: false, startDate: null };
+function blank() {
+    return { cowCount: 0, grassOn: false, startDate: null, history: [] };
+}
 
 function todayISO() {
     return new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date());
@@ -39,6 +41,31 @@ function stayTone(days) {
     return "fresh";
 }
 
+function formatDay(iso) {
+    if (!iso) {
+        return "";
+    }
+    const [year, month, day] = iso.split("-").map(Number);
+    return new Intl.DateTimeFormat("en-GB", {
+        timeZone: "UTC",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+    }).format(new Date(Date.UTC(year, month - 1, day)));
+}
+
+function parseHistory(raw) {
+    if (!Array.isArray(raw)) {
+        return [];
+    }
+    return raw.slice(0, 80).map((item) => ({
+        cows: Math.max(0, Number(item.cows ?? item.cowCount) || 0),
+        days: Math.max(0, Number(item.days) || 0),
+        startDate: item.startDate || null,
+        endDate: item.endDate || null,
+    })).filter((item) => item.startDate && item.endDate);
+}
+
 async function requestPaddock(method, body) {
     const res = await fetch("/api/paddock", {
         method,
@@ -57,6 +84,7 @@ async function requestPaddock(method, body) {
         cowCount: Math.max(0, Number(data.cowCount) || 0),
         grassOn: Boolean(data.grassOn),
         startDate: data.startDate || null,
+        history: parseHistory(data.history),
     };
 }
 
@@ -82,7 +110,8 @@ function viewOf(paddock) {
     const today = todayISO();
     const on = paddock.grassOn && Boolean(paddock.startDate);
     const days = on ? daysStayed(paddock.startDate, today) : 0;
-    return { ...paddock, today, on, days };
+    const history = parseHistory(paddock.history);
+    return { ...paddock, today, on, days, history };
 }
 
 function render(paddock, flash) {
@@ -94,7 +123,7 @@ function render(paddock, flash) {
         <section class="hero">
             <div>
                 <h1>Paddock</h1>
-                <p>Cows stay on grass. Toggle it on and the counter records how many cows and how many days.</p>
+                <p>Cows stay on grass. Toggle it off to save that stay in history.</p>
             </div>
         </section>
         <section class="stats">
@@ -158,10 +187,34 @@ function render(paddock, flash) {
                 </article>
             </div>
         </section>
+        <section class="history">
+            <header class="history-head">
+                <strong>History</strong>
+                <span>${view.history.length === 1 ? "1 stay" : view.history.length + " stays"}</span>
+            </header>
+            ${
+                view.history.length
+                    ? `<div class="history-list">${view.history
+                          .map(
+                              (item) => `<article>
+                        <div>
+                            <strong>${cowsLabel(item.cows)}</strong>
+                            <small>${formatDay(item.startDate)} – ${formatDay(item.endDate)}</small>
+                        </div>
+                        <div class="history-days">
+                            <b>${item.days}</b>
+                            <small>${item.days === 1 ? "day" : "days"}</small>
+                        </div>
+                      </article>`
+                          )
+                          .join("")}</div>`
+                    : `<p class="muted history-empty">Nothing in history yet. Toggle grass off to save cows and days.</p>`
+            }
+        </section>
     `;
 }
 
-let state = { ...empty };
+let state = blank();
 
 async function refresh(flash) {
     state = await loadPaddock();
@@ -209,11 +262,21 @@ document.getElementById("page").addEventListener("submit", async (event) => {
         }
         if (op === "toggle") {
             if (state.grassOn && state.startDate) {
-                const days = daysStayed(state.startDate);
+                const endDate = todayISO();
+                const days = daysStayed(state.startDate, endDate);
+                state.history = [
+                    {
+                        cows: state.cowCount,
+                        days,
+                        startDate: state.startDate,
+                        endDate,
+                    },
+                    ...parseHistory(state.history),
+                ].slice(0, 80);
                 state.grassOn = false;
                 state.startDate = null;
                 await savePaddock(state);
-                await refresh({ type: "ok", message: "Grass off after " + daysLabel(days) + "." });
+                await refresh({ type: "ok", message: "Grass off after " + daysLabel(days) + ". Saved to history." });
                 return;
             }
             const startDate = String(data.get("start_date") || todayISO());
@@ -249,7 +312,7 @@ document.getElementById("today-chip").textContent = formatToday();
     try {
         await refresh();
     } catch (err) {
-        render(empty, { type: "err", message: err.message || "Could not load from Upstash." });
+        render(blank(), { type: "err", message: err.message || "Could not load from Upstash." });
     }
 })();
 

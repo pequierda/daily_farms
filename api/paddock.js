@@ -1,7 +1,19 @@
 const KEY = "daily-farm:paddock";
 
 function empty() {
-    return { cowCount: 0, grassOn: false, startDate: null };
+    return { cowCount: 0, grassOn: false, startDate: null, history: [] };
+}
+
+function parseHistory(raw) {
+    if (!Array.isArray(raw)) {
+        return [];
+    }
+    return raw.slice(0, 80).map((item) => ({
+        cows: Math.max(0, Number(item.cows ?? item.cowCount) || 0),
+        days: Math.max(0, Number(item.days) || 0),
+        startDate: item.startDate || null,
+        endDate: item.endDate || null,
+    })).filter((item) => item.startDate && item.endDate);
 }
 
 function parsePaddock(raw) {
@@ -13,6 +25,7 @@ function parsePaddock(raw) {
         cowCount: Math.max(0, Number(data.cowCount) || 0),
         grassOn: Boolean(data.grassOn),
         startDate: data.startDate || null,
+        history: parseHistory(data.history),
     };
 }
 
