@@ -75,7 +75,7 @@ body {
     white-space: nowrap;
 }
 
-.hero, .stats, .paddock, .history {
+.hero, .stats, .paddock, .history, .visits {
     background: var(--paper);
     border: 1px solid var(--line);
     border-radius: var(--radius);
@@ -342,6 +342,39 @@ label input {
 }
 .history-days small { display: inline; }
 
+.visits { padding: 0; overflow: hidden; }
+.visits-list {
+    display: grid;
+    gap: 8px;
+    padding: 14px;
+}
+.visits-list article {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    background: #f7f3ea;
+    border-radius: 12px;
+}
+.visits-list strong {
+    display: block;
+    font-family: Fraunces, Georgia, serif;
+    font-size: 1.05rem;
+    font-weight: 650;
+    color: var(--green-deep);
+}
+.visits-list small { display: block; color: var(--muted); }
+.visits-list code {
+    font-size: .82rem;
+    color: var(--ink);
+    background: #fff;
+    border: 1px solid var(--line);
+    padding: 4px 8px;
+    border-radius: 8px;
+    white-space: nowrap;
+}
+
 .toast {
     padding: 12px 14px;
     border-radius: 14px;
@@ -366,4 +399,5 @@ label input {
     .paddock-head { flex-wrap: wrap; gap: 6px 12px; }
     .paddock-head span,
     .history-head span { margin-left: 0; width: 100%; }
+    .visits-list article { flex-wrap: wrap; }
 }
